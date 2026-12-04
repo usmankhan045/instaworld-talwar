@@ -113,8 +113,9 @@ export async function createShopifyFulfillment(
   admin: any,
   shopifyOrderIds: string[],
   trackingNumber: string,
+  courier: "InstaWorld" | "PostEx" = "InstaWorld",
 ): Promise<string | null> {
-  const trackingUrl = `https://one-be.instaworld.pk/tracking/${trackingNumber}`;
+  const trackingUrl = courier === "InstaWorld" ? `https://one-be.instaworld.pk/tracking/${trackingNumber}` : undefined;
   const fulfillmentOrderIdsByOrder = await getFulfillmentOrderIdsByOrder(admin, shopifyOrderIds);
 
   // Shopify only allows fulfillment orders from the same Shopify order in a
@@ -142,8 +143,8 @@ export async function createShopifyFulfillment(
           lineItemsByFulfillmentOrder: fulfillmentOrderIds.map((id) => ({fulfillmentOrderId: id})),
           trackingInfo: {
             number: trackingNumber,
-            url: trackingUrl,
-            company: "InstaWorld",
+            ...(trackingUrl ? {url: trackingUrl} : {}),
+            company: courier,
           },
           notifyCustomer: false,
         },

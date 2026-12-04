@@ -19,6 +19,7 @@
 
 import type {LoaderFunctionArgs} from "react-router";
 import prisma from "../db.server";
+import {syncPostExBookings} from "../lib/postex.server";
 import {
   instaWorldStatusCode,
   instaWorldTrackingNumber,
@@ -61,6 +62,9 @@ export async function loader({request}: LoaderFunctionArgs) {
       const {shop} = session;
 
       try {
+        const postexSync = await syncPostExBookings(shop);
+        totalUpdated += postexSync.updated;
+        warnings.push(...postexSync.warnings.map((warning) => `Shop ${shop}: ${warning}`));
         await prisma.syncState.upsert({
           where: {shop},
           create: {shop},

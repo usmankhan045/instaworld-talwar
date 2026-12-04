@@ -93,6 +93,7 @@ function Extension() {
   const [message, setMessage] = useState("");
   const [cityWarning, setCityWarning] = useState("");
   const [accounts, setAccounts] = useState([]);
+  const [postexAccounts, setPostexAccounts] = useState([]);
   const [accountId, setAccountId] = useState("");
   const [accountsLoading, setAccountsLoading] = useState(true);
   const [matchingOrdersLoading, setMatchingOrdersLoading] = useState(false);
@@ -119,6 +120,11 @@ function Extension() {
         cache: "no-store",
       });
       const payload = await readApiResponse(response, "Unable to load InstaWorld accounts.");
+      const postexResponse = await fetch(`${appUrl}/api/postex-accounts`, {headers: {...authHeaders}, cache: "no-store"});
+      if (postexResponse.ok) {
+        const postexPayload = await postexResponse.json();
+        setPostexAccounts(postexPayload.accounts || []);
+      }
       const availableAccounts = payload.accounts || [];
       setAccounts(availableAccounts);
       setAccountId((current) => current
@@ -153,7 +159,17 @@ function Extension() {
         body: JSON.stringify({orderIds, accountId: chosenAccountId || undefined,
           addressOrderId: chosenAddressOrderId || undefined}),
       });
-      const payload = await readApiResponse(response, "The selected orders cannot be combined.");
+      let payload;
+      if (response.ok) {
+        payload = await readApiResponse(response, "The selected orders cannot be combined.");
+      } else {
+        const fallback = await fetch(`${appUrl}/api/postex-preview`, {
+          method: "POST",
+          headers: {"Content-Type": "application/json", ...authHeaders},
+          body: JSON.stringify({orderIds, addressOrderId: chosenAddressOrderId || undefined}),
+        });
+        payload = await readApiResponse(fallback, "The selected orders cannot be combined.");
+      }
       if (payload.orders) {
         relatedRequestId.current += 1;
         setMatchingOrdersLoading(false);
@@ -316,10 +332,30 @@ function Extension() {
     }
   }
 
+  async function bookPostExShipment(chosenAccountId) {
+    setSubmitting(true);
+    setError("");
+    setMessage("");
+    try {
+      const {appUrl, authHeaders} = await getApiClient();
+      const response = await fetch(`${appUrl}/api/postex-booking`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json", ...authHeaders},
+        body: JSON.stringify({orderIds: selectedOrderIds, accountId: chosenAccountId, addressOrderId: combined?.addressOrderId}),
+      });
+      const payload = await readApiResponse(response, "PostEx booking failed.");
+      setMessage(`PostEx shipment booked. Tracking number: ${payload.trackingNumber}`);
+    } catch (bookingError) {
+      setError(bookingError instanceof Error ? bookingError.message : "PostEx booking failed.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   return (
     <s-admin-action>
       <s-stack direction="block" gap="base">
-        <s-text type="strong">Confirm &amp; Book InstaWorld</s-text>
+        <s-text type="strong">Confirm &amp; Book Shipment</s-text>
         <s-text>
           Select one or more compatible orders. No shipment is created until you confirm.
         </s-text>
@@ -452,6 +488,18 @@ function Extension() {
         )}
       </s-stack>
 
+      {postexAccounts.map((account) => (
+        <s-button
+          key={account.id}
+          slot="secondary-actions"
+          variant="primary"
+          onClick={() => bookPostExShipment(account.id)}
+          loading={submitting}
+          disabled={submitting || loading || accountsLoading || selectedOrderIds.length < 1 || !combined || !addressValid}
+        >
+          {submitting ? "Booking…" : `Book with PostEx${postexAccounts.length > 1 ? ` · ${account.name}` : ""}`}
+        </s-button>
+      ))}
       {accounts.length === 1 && (
         <s-button
           slot="primary-action"

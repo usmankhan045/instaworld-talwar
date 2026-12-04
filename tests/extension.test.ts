@@ -73,11 +73,12 @@ test("extension does not use window.location.origin for API requests", () => {
   );
 });
 
-test("extension routes each Shopify app to its own production backend", () => {
-  assert.match(API_CLIENT_SOURCE, /https:\/\/instaworld\.barriovibe\.com/);
+test("extension routes only the two production Shopify apps", () => {
+  assert.match(API_CLIENT_SOURCE, /https:\/\/booking\.barriovibe\.com/);
   assert.match(API_CLIENT_SOURCE, /https:\/\/app\.talwarstore\.com/);
-  assert.match(API_CLIENT_SOURCE, /f5529db1addcdd7a0713e2febfb30cdc/);
-  assert.match(API_CLIENT_SOURCE, /b4995f699466e2aeed2761dbb8289e57/);
+  assert.match(API_CLIENT_SOURCE, /6626e22ffb37c9261fdfcbb6677c6b63/);
+  assert.match(API_CLIENT_SOURCE, /e2179673daf5a9508b3726c825f01519/);
+  assert.doesNotMatch(API_CLIENT_SOURCE, /https:\/\/instaworld\.barriovibe\.com/);
   assert.match(SOURCE, /getApiClient/);
   assert.match(BULK_SOURCE, /getApiClient/);
 });

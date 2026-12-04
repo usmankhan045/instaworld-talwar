@@ -1,9 +1,9 @@
-# Deployment Guide — InstaWorld Booking on Vercel + Neon PostgreSQL
+# Deployment Guide — Two Production Shopify Apps
 
 ## Prerequisites
 
 - Neon project created with a **pooled** connection string (`DATABASE_URL`) and a **direct** connection string (`DIRECT_DATABASE_URL`).
-- Vercel project linked to this repository.
+- Both production Vercel projects linked to this repository: `instaworld-talwar` and `instaworld-booking`.
 - All Shopify credentials available.
 
 > ⚠️ **Never commit credentials**. Add them only through Vercel's environment variable UI or CLI.
@@ -27,7 +27,7 @@ Set these for all environments (Production, Preview, Development):
 | `INSTAWORLD_CREDENTIALS_ENCRYPTION_KEY` | A random 32-byte base64 or 64-character hex key | Encrypts InstaWorld API keys saved from the dashboard; keep stable and private |
 | `SHOPIFY_API_KEY` | Shopify Partners → App → API credentials | **Must not be empty** |
 | `SHOPIFY_API_SECRET` | Shopify Partners → App → API credentials | **Must not be empty** |
-| `SHOPIFY_APP_URL` | `https://instaworld.barriovibe.com` | **Must equal the production Vercel URL exactly** — the Admin UI Extension uses this URL as its fetch base |
+| `SHOPIFY_APP_URL` | `https://app.talwarstore.com` or `https://booking.barriovibe.com` | Set separately for each production backend, matching its Shopify app configuration exactly. |
 | `SCOPES` | `read_orders,read_products` | Required because booking reads product metafields from order line items |
 | `APP_CONTACT_EMAIL` | Your support email | Used in the address verification service user agent |
 | `GEOCODE_MAPS_API_KEY` | geocode.maps.co | **Required for strict production address verification**; do not leave blank in Vercel |
@@ -91,16 +91,30 @@ npm run setup && npm run build
 
 ## First Deploy Checklist
 
-- [ ] Set **all** environment variables in Vercel dashboard — especially `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET`, and `SHOPIFY_APP_URL=https://instaworld.barriovibe.com` (blank values cause HTTP 500 on every request)
+- [ ] Set **all** environment variables separately for both production backends — especially each app’s `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET`, and matching `SHOPIFY_APP_URL` (blank values cause HTTP 500 on every request)
 - [ ] Deploy app to Vercel (`git push` or Vercel CLI)
 - [ ] Run `npx prisma migrate deploy` manually (see above)
-- [ ] Verify Neon console shows all 6 tables: `Session`, `OrderBooking`, `Shipment`, `ShipmentOrder`, `BookingAttempt`, `OrderReservation`
+- [ ] Apply all Prisma migrations to each production database and verify the app loads without schema errors
 - [ ] Install the Shopify app on a development store to confirm auth/session works
-- [ ] Run `npm run deploy` (or `shopify app deploy`) to upload the extension bundle to Shopify's CDN
+- [ ] Run `npm run deploy` to upload and release the same extension bundle to both Shopify apps (`shopify.app.toml` and `shopify.app.talwar-merchant.toml`)
 - [ ] In Shopify Partners dashboard, confirm the extension version is **Active**
 - [ ] Open a test order in the Shopify Admin and verify the **InstaWorld Booking** action button appears
 - [ ] Open **App → Accounts** and connect the installed store's own InstaWorld API key
 - [ ] Confirm `GEOCODE_MAPS_API_KEY` is set — bookings are blocked when an address cannot be verified
+
+### Automatic deployment of both Shopify apps
+
+Every push to `main` runs `.github/workflows/deploy-shopify-apps.yml`. The workflow deploys the shared extension bundle to both production app configurations:
+
+- `shopify.app.toml` → Talwar Store → Vercel `instaworld-talwar` → `https://app.talwarstore.com`
+- `shopify.app.talwar-merchant.toml` → Talwar InstaWorld Booking → Vercel `instaworld-booking` → `https://booking.barriovibe.com`
+
+The release workflow uses the Shopify service-account secret names from the prior workflow:
+
+- `SHOPIFY_SERVICE_ACCOUNT_TOKEN_TALWAR`
+- `SHOPIFY_SERVICE_ACCOUNT_TOKEN_BARRIOVIBE`
+
+`BARRIOVIBE` is the legacy secret name used by the earlier workflow; the second deployment command targets `shopify.app.talwar-merchant.toml`. The workflow refuses to deploy when either token is missing. A local `npm run deploy` also deploys these two configurations in the same order. Both commands pass an explicit `--config`; never use a bare `shopify app deploy`, because Shopify CLI persists the last selected app configuration for the directory.
 
 ---
 
@@ -141,7 +155,7 @@ The `instaworld-booking` Admin UI Extension communicates with the app server (Ve
 3. **Server-side validation** — `authenticate.admin(request)` in `@shopify/shopify-app-react-router` validates the ID token signature using Shopify's public JWKS. No code changes are needed on the server side.
 
 > **Why not `window.location.origin`?**  
-> Inside the Admin extension sandbox, `window.location` reflects the extension CDN origin (e.g. `https://cdn.shopify.com`), **not** the Vercel app URL. All fetch calls must target `https://instaworld.barriovibe.com` directly.
+> Inside the Admin extension sandbox, `window.location` reflects the extension CDN origin (e.g. `https://cdn.shopify.com`), **not** the Vercel app URL. The shared extension decodes the authenticated token audience only to route requests: Talwar Store uses `https://app.talwarstore.com`, while Talwar InstaWorld Booking uses `https://booking.barriovibe.com`. Each server still verifies the signed token independently.
 
 > **Why not `shopify.sessionToken()`?**  
 > The `sessionToken()` method does not exist in `@shopify/ui-extensions` 2026.x. The correct API is `shopify.auth.idToken()`, which returns a Promise resolving to a JWT string or `null`.

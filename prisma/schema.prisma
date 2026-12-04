@@ -296,3 +296,52 @@ model CallAttempt {
   @@index([callJobId, status])
   @@index([sipProviderCallId])
 }
+
+model PostExAccount {
+  id String @id @default(cuid())
+  shop String
+  name String
+  tokenEncrypted String
+  pickupAddressCode String
+  pickupAddressesJson String @default("[]")
+  isDefault Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([shop, name])
+  @@index([shop, isDefault])
+}
+
+model PostExBooking {
+  id String @id @default(cuid())
+  shop String
+  accountId String
+  shopifyOrderId String
+  shopifyOrderNumber String
+  orderIdsJson String
+  reference String
+  requestPayload String
+  trackingNumber String?
+  courierStatus String?
+  lastSyncedAt DateTime?
+  status String @default("reserved")
+  lastError String?
+  leaseExpiresAt DateTime?
+  startedAt DateTime?
+  bookedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  orders PostExBookingOrder[]
+  @@unique([shop, reference])
+  @@index([shop, status])
+}
+
+model PostExBookingOrder {
+  id String @id @default(cuid())
+  shop String
+  bookingId String
+  shopifyOrderId String
+  shopifyOrderNumber String
+  booking PostExBooking @relation(fields: [bookingId], references: [id], onDelete: Restrict)
+  @@unique([shop, shopifyOrderId])
+  @@index([bookingId])
+}

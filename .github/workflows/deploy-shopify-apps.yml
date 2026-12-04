@@ -1,0 +1,44 @@
+name: Deploy both Shopify apps
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-shopify-apps
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install Shopify CLI
+        run: pnpm install --global @shopify/cli@latest
+      - name: Verify both Shopify deployment tokens
+        env:
+          TALWAR_TOKEN: ${{ secrets.SHOPIFY_SERVICE_ACCOUNT_TOKEN_TALWAR }}
+          SECOND_APP_TOKEN: ${{ secrets.SHOPIFY_SERVICE_ACCOUNT_TOKEN_BARRIOVIBE }}
+        run: |
+          test -n "$TALWAR_TOKEN" || { echo "Missing SHOPIFY_SERVICE_ACCOUNT_TOKEN_TALWAR"; exit 1; }
+          test -n "$SECOND_APP_TOKEN" || { echo "Missing SHOPIFY_SERVICE_ACCOUNT_TOKEN_BARRIOVIBE"; exit 1; }
+      - name: Deploy Talwar Store
+        env:
+          SHOPIFY_SERVICE_ACCOUNT_TOKEN: ${{ secrets.SHOPIFY_SERVICE_ACCOUNT_TOKEN_TALWAR }}
+          COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
+        run: shopify app deploy --config shopify.app.toml --allow-updates --source-control-url "$COMMIT_URL"
+      - name: Deploy Talwar InstaWorld Booking
+        env:
+          SHOPIFY_SERVICE_ACCOUNT_TOKEN: ${{ secrets.SHOPIFY_SERVICE_ACCOUNT_TOKEN_BARRIOVIBE }}
+          COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
+        run: shopify app deploy --config shopify.app.talwar-merchant.toml --allow-updates --source-control-url "$COMMIT_URL"

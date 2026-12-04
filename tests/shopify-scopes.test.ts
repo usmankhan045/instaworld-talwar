@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
-import {readFileSync} from "node:fs";
+import {readFileSync, readdirSync} from "node:fs";
 import test from "node:test";
 
 const APP_CONFIGS = [
   "shopify.app.toml",
-  "shopify.app.private.toml",
-  "shopify.app.partner.toml",
-  "shopify.app.talwar-organics-instaworld.toml",
-  "shopify.app.footwear.toml",
+  "shopify.app.talwar-merchant.toml",
 ];
+
+test("only the two production Shopify app configurations exist", () => {
+  const configs = readdirSync(".").filter((name) => /^shopify\.app(?:\.[\w-]+)?\.toml$/.test(name));
+  assert.deepEqual(configs.sort(), [...APP_CONFIGS].sort());
+});
 
 test("all Shopify app configurations request scopes required by fulfillment sync", () => {
   for (const configPath of APP_CONFIGS) {

@@ -178,6 +178,8 @@ export async function bookCombinedOrders(
   // The courier weighs the parcel at the office. Always book one fixed
   // shipment weight regardless of line count or product quantity.
   const declaredWeight = FIXED_SHIPMENT_WEIGHT_KG;
+  const postexBooking = await prisma.postExBookingOrder.findFirst({where: {shop, shopifyOrderId: {in: orders.map((order) => order.id)}, booking: {status: {notIn: ["cancelled", "definite_failure"]}}}});
+  if (postexBooking) throw new Error(`Order #${postexBooking.shopifyOrderNumber} already has a PostEx booking or pending attempt.`);
   const existingLinksPromise = prisma.shipmentOrder.findMany({
     where: {shop, shopifyOrderId: {in: orders.map((order) => order.id)}},
     select: {
