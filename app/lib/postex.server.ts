@@ -109,6 +109,7 @@ export async function bookPostExOrders(shop: string, orders: ShopifyOrder[], adm
     orderRefNumber: reference,
     invoicePayment: String(combined.payment.amountDue),
     orderDetail: combined.items.map((item) => `${item.title} x ${item.quantity}`).join("; ").slice(0, 500),
+    transactionNotes: "allow to open",
     customerName: combined.consignee.name,
     customerPhone: phone,
     deliveryAddress: address,
