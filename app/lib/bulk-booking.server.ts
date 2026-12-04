@@ -16,6 +16,7 @@ import {
   truncate,
   type InstaWorldRequest,
 } from "./instaworld.server.ts";
+import {COURIER_DELIVERY_REMARKS} from "./courier-remarks.ts";
 
 export const BULK_CSV_HEADERS = [
   "reference",
@@ -217,6 +218,7 @@ function requestFor(group: BulkBookingGroup, locationId: number): InstaWorldRequ
   return {
     refNo: group.reference,
     locationId,
+    remarks: COURIER_DELIVERY_REMARKS,
     payment: {type: getPaymentType(group.paymentType === "cod" ? "cod" : "prepaid"), amount: group.amount},
     consignee: {
       first_name: truncate(group.firstName, 80), last_name: truncate(group.lastName, 80), phone: group.phone,

@@ -19,6 +19,7 @@ import {
   type InstaWorldRequest,
 } from "./instaworld.server";
 import {createShopifyFulfillment} from "./shopify-fulfillment.server";
+import {COURIER_DELIVERY_REMARKS} from "./courier-remarks.ts";
 import type {ShopifyOrder} from "./shopify-orders.server";
 import {selectDeliveryAddress} from "./delivery-selection.server";
 import {resolveInstaWorldConfig} from "./instaworld-accounts.server";
@@ -135,7 +136,7 @@ function buildRequest(
   return {
     refNo,
     locationId,
-    remarks: "allow to open",
+    remarks: COURIER_DELIVERY_REMARKS,
     payment: {
       type: getPaymentType(combined.payment.treatment),
       amount: combined.payment.amountDue,

@@ -3,6 +3,7 @@ import prisma from "../db.server";
 import {decryptSecret} from "./secret-crypto.server";
 import {combineOrders} from "./order-combination.server";
 import {createShopifyFulfillment} from "./shopify-fulfillment.server";
+import {COURIER_DELIVERY_REMARKS} from "./courier-remarks.ts";
 import type {ShopifyOrder} from "./shopify-orders.server";
 
 const BASE = "https://api.postex.pk/services/integration/api/order";
@@ -109,7 +110,7 @@ export async function bookPostExOrders(shop: string, orders: ShopifyOrder[], adm
     orderRefNumber: reference,
     invoicePayment: String(combined.payment.amountDue),
     orderDetail: combined.items.map((item) => `${item.title} x ${item.quantity}`).join("; ").slice(0, 500),
-    transactionNotes: "allow to open",
+    transactionNotes: COURIER_DELIVERY_REMARKS,
     customerName: combined.consignee.name,
     customerPhone: phone,
     deliveryAddress: address,
