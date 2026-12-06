@@ -7,13 +7,25 @@ on:
 jobs:
   run-sync:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: Talwar Store
+            url: https://app.talwarstore.com
+          - app: Talwar InstaWorld Booking
+            url: https://booking.barriovibe.com
     steps:
-      - name: Trigger Vercel API Sync
+      - name: Trigger production API sync
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          SYNC_BASE_URL: ${{ matrix.url }}
         run: |
           set -euo pipefail
 
-          echo "🚀 Running InstaWorld sync via GitHub Actions..."
-          echo "📍 Target URL: ${{ secrets.VERCEL_DEPLOYMENT_URL }}/api/instaworld-sync"
+          test -n "$CRON_SECRET" || { echo "Missing CRON_SECRET"; exit 1; }
+          echo "🚀 Running InstaWorld sync for ${{ matrix.app }}..."
+          echo "📍 Target URL: $SYNC_BASE_URL/api/instaworld-sync"
           echo "⏰ Scheduled at: $(date)"
           echo "🆔 GitHub Run ID: ${{ github.run_id }}"
 
@@ -25,9 +37,9 @@ jobs:
             --output "$BODY_FILE" \
             --write-out "%{http_code}" \
             -X GET \
-            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            -H "Authorization: Bearer $CRON_SECRET" \
             -H "X-GitHub-Run-ID: ${{ github.run_id }}" \
-            "${{ secrets.VERCEL_DEPLOYMENT_URL }}/api/instaworld-sync")
+            "$SYNC_BASE_URL/api/instaworld-sync")
           BODY=$(cat "$BODY_FILE")
           
           echo "📊 HTTP Response Code: $HTTP_CODE"
