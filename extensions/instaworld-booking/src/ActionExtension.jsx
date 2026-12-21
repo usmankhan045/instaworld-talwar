@@ -449,7 +449,7 @@ function Extension() {
             <s-text>Total quantity: {combined.totalQuantity}</s-text>
             {combined.items.map((item) => (
               <s-text key={item.key}>
-                {item.title} × {item.quantity}
+                {item.title}{item.color ? ` — ${item.color}` : ""} × {item.quantity}
               </s-text>
             ))}
             <s-text>
