@@ -1,7 +1,7 @@
 import prisma from "../db.server";
 import {reconcileInstaWorldLinksForPostEx} from "./instaworld-postex-availability.server";
 import {decryptSecret} from "./secret-crypto.server";
-import {combineOrders} from "./order-combination.server";
+import {combineOrders, formatCombinedItemDetail} from "./order-combination.server";
 import {createShopifyFulfillment} from "./shopify-fulfillment.server";
 import {COURIER_DELIVERY_REMARKS} from "./courier-remarks.ts";
 import type {ShopifyOrder} from "./shopify-orders.server";
@@ -105,7 +105,7 @@ export async function bookPostExOrders(shop: string, orders: ShopifyOrder[], adm
   const requestPayload = {
     orderRefNumber: reference,
     invoicePayment: String(combined.payment.amountDue),
-    orderDetail: combined.items.map((item) => `${item.title} x ${item.quantity}`).join("; ").slice(0, 500),
+    orderDetail: combined.items.map(formatCombinedItemDetail).join("; ").slice(0, 500),
     transactionNotes: COURIER_DELIVERY_REMARKS,
     customerName: combined.consignee.name,
     customerPhone: phone,

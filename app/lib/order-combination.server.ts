@@ -33,6 +33,16 @@ export type CombinedOrder = {
   recipientDetailsDiffer: boolean;
 };
 
+export function formatCombinedItemDetail(item: {
+  title: string;
+  color: string | null;
+  quantity: number;
+}) {
+  const title = item.title.trim();
+  const detail = item.color?.trim();
+  return detail ? `${title} (${detail}) x ${item.quantity}` : `${title} x ${item.quantity}`;
+}
+
 function normalized(value: string | null | undefined) {
   return String(value ?? "").trim().replace(/\s+/g, " ").toLowerCase();
 }

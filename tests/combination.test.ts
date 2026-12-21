@@ -2,8 +2,27 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type {ShopifyOrder} from "../app/lib/shopify-orders.server.ts";
-import {combineOrders} from "../app/lib/order-combination.server.ts";
+import {combineOrders, formatCombinedItemDetail} from "../app/lib/order-combination.server.ts";
 import {selectDeliveryAddress} from "../app/lib/delivery-selection.server.ts";
+
+test("PostEx item details include the same color and size detail as InstaWorld", () => {
+  assert.equal(
+    formatCombinedItemDetail({
+      title: "Classic Jacket",
+      color: "Off White / Medium",
+      quantity: 2,
+    }),
+    "Classic Jacket (Off White / Medium) x 2",
+  );
+  assert.equal(
+    formatCombinedItemDetail({
+      title: "Organic Jaggery",
+      color: null,
+      quantity: 1,
+    }),
+    "Organic Jaggery x 1",
+  );
+});
 
 function order(overrides: Record<string, unknown> = {}) {
   return {
