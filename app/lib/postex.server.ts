@@ -1,5 +1,5 @@
-import {randomUUID} from "node:crypto";
 import prisma from "../db.server";
+import {reconcileInstaWorldLinksForPostEx} from "./instaworld-postex-availability.server";
 import {decryptSecret} from "./secret-crypto.server";
 import {combineOrders} from "./order-combination.server";
 import {createShopifyFulfillment} from "./shopify-fulfillment.server";
@@ -84,11 +84,7 @@ export async function bookPostExOrders(shop: string, orders: ShopifyOrder[], adm
   const remoteRefs = [...new Set([...orders.map((order) => order.orderNumber), reference])];
   const earliest = new Date(Math.min(...orders.map((order) => new Date(order.createdAt).getTime())));
   if (Number.isNaN(earliest.getTime())) throw new Error("Shopify order date is invalid.");
-  const instaWorldLinks = await prisma.shipmentOrder.findMany({where: {shop, shopifyOrderId: {in: combined.orderIds}}, include: {shipment: true}});
-  const existingInstaWorld = instaWorldLinks.find((link) => !/cancel/i.test(`${link.shipment.status} ${link.shipment.instaworldStatus || ""}`));
-  if (existingInstaWorld) {
-    throw new Error(`Order #${existingInstaWorld.shopifyOrderNumber} already has an InstaWorld shipment (${existingInstaWorld.shipment.instaworldStatus || existingInstaWorld.shipment.status}). Cancel that shipment before booking the order with PostEx.`);
-  }
+  await reconcileInstaWorldLinksForPostEx(shop, combined.orderIds);
   const existingPostEx = await prisma.postExBookingOrder.findMany({where: {shop, shopifyOrderId: {in: combined.orderIds}}, include: {booking: true}});
   const activePostEx = existingPostEx.find((link) => link.booking.status !== "cancelled" && link.booking.status !== "definite_failure");
   if (activePostEx) {
@@ -124,6 +120,10 @@ export async function bookPostExOrders(shop: string, orders: ShopifyOrder[], adm
   const leaseExpiresAt = new Date(Date.now() + LEASE_MS);
   const booking = await prisma.$transaction(async (tx) => {
     const now = new Date();
+    const activeInstaWorld = await tx.shipmentOrder.findFirst({
+      where: {shop, shopifyOrderId: {in: combined.orderIds}, shipment: {status: {notIn: ["cancelled", "failed"]}}},
+    });
+    if (activeInstaWorld) throw new Error("An InstaWorld shipment is active or being booked. Check its status before retrying PostEx.");
     await tx.orderReservation.updateMany({where: {shop, shopifyOrderId: {in: combined.orderIds}, state: "active", leaseExpiresAt: {lte: now}}, data: {state: "released", releasedAt: now}});
     const active = await tx.orderReservation.findFirst({where: {shop, shopifyOrderId: {in: combined.orderIds}, state: "active", leaseExpiresAt: {gt: now}}});
     if (active) throw new Error("A selected order is already being booked. Wait for the current attempt to finish.");
@@ -138,7 +138,7 @@ export async function bookPostExOrders(shop: string, orders: ShopifyOrder[], adm
       await tx.orderReservation.upsert({where: {orderReservation_shop_shopifyOrderId_key: {shop, shopifyOrderId: order.id}}, update: {attemptId: record.id, state: "active", leaseExpiresAt, releasedAt: null}, create: {shop, shopifyOrderId: order.id, attemptId: record.id, leaseExpiresAt}});
     }
     return record;
-  });
+  }, {isolationLevel: "Serializable"});
   try {
     await prisma.postExBooking.update({where: {id: booking.id}, data: {status: "submitting", startedAt: new Date()}});
     const result = await postexRequest(token, "v3/create-order", requestPayload);
