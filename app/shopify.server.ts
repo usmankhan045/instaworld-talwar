@@ -9,6 +9,7 @@ import prisma from "./db.server";
 
 const requiredScopes = [
   "read_orders",
+  "write_orders",
   "read_products",
   "write_fulfillments",
   "read_merchant_managed_fulfillment_orders",

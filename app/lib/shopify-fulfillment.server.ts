@@ -104,6 +104,41 @@ async function getFulfillmentOrderIdsByOrder(admin: any, shopifyOrderIds: string
   return result;
 }
 
+/** Assign the current booked courier while preserving unrelated merchant tags. */
+export async function tagBookedOrders(
+  admin: any,
+  orderIds: string[],
+  courier: "InstaWorld" | "PostEx",
+): Promise<void> {
+  const previousCourier = courier === "InstaWorld" ? "PostEx" : "InstaWorld";
+  await Promise.all(orderIds.map(async (id) => {
+    try {
+      const added = await gql(admin, `mutation AddCourierTag($id: ID!, $tags: [String!]!) {
+        tagsAdd(id: $id, tags: $tags) {
+          node { id }
+          userErrors { field message }
+        }
+      }`, {id, tags: [courier]});
+      if (!added?.data?.tagsAdd?.node || added.errors?.length || added.data.tagsAdd.userErrors?.length) {
+        throw new Error("Shopify could not add the courier tag.");
+      }
+      const removed = await gql(admin, `mutation RemovePreviousCourierTag($id: ID!, $tags: [String!]!) {
+        tagsRemove(id: $id, tags: $tags) {
+          node { id }
+          userErrors { field message }
+        }
+      }`, {id, tags: [previousCourier]});
+      if (!removed?.data?.tagsRemove?.node || removed.errors?.length || removed.data.tagsRemove.userErrors?.length) {
+        throw new Error("Shopify could not remove the previous courier tag.");
+      }
+    } catch (error) {
+      // The courier booking has already succeeded. A tag failure must not
+      // cause the shipment to be submitted again.
+      console.error("[shopify-fulfillment] Courier tag update failed for", id, error);
+    }
+  }));
+}
+
 /**
  * Create a Shopify fulfillment for one or more Shopify order IDs,
  * attaching the InstaWorld tracking number.
@@ -115,6 +150,7 @@ export async function createShopifyFulfillment(
   trackingNumber: string,
   courier: "InstaWorld" | "PostEx" = "InstaWorld",
 ): Promise<string | null> {
+  await tagBookedOrders(admin, shopifyOrderIds, courier);
   const trackingUrl = courier === "InstaWorld" ? `https://one-be.instaworld.pk/tracking/${trackingNumber}` : undefined;
   const fulfillmentOrderIdsByOrder = await getFulfillmentOrderIdsByOrder(admin, shopifyOrderIds);
 

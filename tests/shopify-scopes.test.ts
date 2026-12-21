@@ -17,6 +17,7 @@ test("all Shopify app configurations request scopes required by fulfillment sync
     const config = readFileSync(configPath, "utf8");
     const scopes = config.match(/^scopes\s*=\s*"([^"]+)"/m)?.[1].split(",") ?? [];
 
+    assert.ok(scopes.includes("write_orders"), `${configPath} must request write_orders for courier tags`);
     assert.ok(scopes.includes("write_fulfillments"), `${configPath} must request write_fulfillments`);
     assert.ok(
       scopes.includes("write_merchant_managed_fulfillment_orders"),
@@ -27,6 +28,7 @@ test("all Shopify app configurations request scopes required by fulfillment sync
 
 test("runtime required scopes include fulfillment event access", () => {
   const serverSource = readFileSync("app/shopify.server.ts", "utf8");
+  assert.match(serverSource, /requiredScopes\s*=\s*\[[\s\S]*"write_orders"/);
   assert.match(serverSource, /requiredScopes\s*=\s*\[[\s\S]*"write_fulfillments"/);
 });
 

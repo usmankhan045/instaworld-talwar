@@ -432,7 +432,7 @@ export async function bookCombinedOrders(
   }
 }
 
-export async function recoverBookingAttempt(shop: string, attemptId: string) {
+export async function recoverBookingAttempt(shop: string, attemptId: string, admin?: unknown) {
   const recoveryToken = randomUUID();
   const now = new Date();
   const claim = await prisma.bookingAttempt.updateMany({
@@ -472,7 +472,7 @@ export async function recoverBookingAttempt(shop: string, attemptId: string) {
   const config = await resolveInstaWorldConfig(shop, attempt.shipment.instaworldAccountId ?? undefined);
   const existing = await findShipmentByReference(attempt.shipment.refNo, config);
   if (existing && !isCancelledShipment(existing)) {
-    return finalizeSuccessfulBooking(shop, attemptId, existing.trackingNumber, sourceOrders);
+    return finalizeSuccessfulBooking(shop, attemptId, existing.trackingNumber, sourceOrders, admin);
   }
 
   const result = await createShipment(
@@ -480,7 +480,7 @@ export async function recoverBookingAttempt(shop: string, attemptId: string) {
     attempt.idempotencyKey,
     config,
   );
-  return finalizeSuccessfulBooking(shop, attemptId, result.trackingNumber, sourceOrders);
+  return finalizeSuccessfulBooking(shop, attemptId, result.trackingNumber, sourceOrders, admin);
 }
 
 async function finalizeSuccessfulBooking(

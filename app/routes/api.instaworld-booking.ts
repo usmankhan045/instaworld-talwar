@@ -64,7 +64,7 @@ export async function action({request}: ActionFunctionArgs) {
   const body = await request.json().catch(() => null);
   if (typeof body?.recoverAttemptId === "string") {
     try {
-      const result = await recoverBookingAttempt(session.shop, body.recoverAttemptId);
+      const result = await recoverBookingAttempt(session.shop, body.recoverAttemptId, admin);
       return json({success: true, ...result});
     } catch (error) {
       return json(
