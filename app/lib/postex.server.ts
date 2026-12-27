@@ -4,6 +4,7 @@ import {decryptSecret} from "./secret-crypto.server";
 import {combineOrders, formatCombinedItemDetail} from "./order-combination.server";
 import {createShopifyFulfillment} from "./shopify-fulfillment.server";
 import {COURIER_DELIVERY_REMARKS} from "./courier-remarks.ts";
+import {isPostExBookingActive} from "./postex-booking-state.ts";
 import type {ShopifyOrder} from "./shopify-orders.server";
 
 const BASE = "https://api.postex.pk/services/integration/api/order";
@@ -86,18 +87,26 @@ export async function bookPostExOrders(shop: string, orders: ShopifyOrder[], adm
   if (Number.isNaN(earliest.getTime())) throw new Error("Shopify order date is invalid.");
   await reconcileInstaWorldLinksForPostEx(shop, combined.orderIds);
   const existingPostEx = await prisma.postExBookingOrder.findMany({where: {shop, shopifyOrderId: {in: combined.orderIds}}, include: {booking: true}});
-  const activePostEx = existingPostEx.find((link) => link.booking.status !== "cancelled" && link.booking.status !== "definite_failure");
-  if (activePostEx) {
-    throw new Error(`Order #${activePostEx.shopifyOrderNumber} already has a PostEx booking or an attempt whose result needs checking. Check its status before booking again.`);
+  const unresolvedPostEx = existingPostEx.find((link) => !["booked", "cancelled", "definite_failure"].includes(link.booking.status));
+  if (unresolvedPostEx) {
+    throw new Error(`Order #${unresolvedPostEx.shopifyOrderNumber} already has a PostEx booking or an attempt whose result needs checking. Check its status before booking again.`);
   }
   const remote = await findRemoteOrders(token, earliest, remoteRefs);
-  const localForOrders = existingPostEx;
-  for (const link of localForOrders) {
+  const remotelyCancelled = new Set<string>();
+  for (const link of existingPostEx) {
     const match = remote.get(link.booking.reference);
+    if (match && cancelled(match.transactionStatus)) {
+      remotelyCancelled.add(link.bookingId);
+    }
     if (match && cancelled(match.transactionStatus) && link.booking.status !== "cancelled") {
       await prisma.postExBooking.update({where: {id: link.bookingId}, data: {status: "cancelled"}});
       await prisma.orderReservation.updateMany({where: {shop, attemptId: link.bookingId, state: "active"}, data: {state: "released", releasedAt: new Date()}});
     }
+  }
+  const activePostEx = existingPostEx.find((link) =>
+    isPostExBookingActive(link.booking.status, remotelyCancelled.has(link.bookingId)));
+  if (activePostEx) {
+    throw new Error(`Order #${activePostEx.shopifyOrderNumber} already has a PostEx booking or an attempt whose result needs checking. Check its status before booking again.`);
   }
   for (const [ref, found] of remote) {
     if (!cancelled(found.transactionStatus)) throw new Error(`PostEx already has an active shipment for reference ${ref}. Check or cancel that PostEx shipment before booking again.`);
