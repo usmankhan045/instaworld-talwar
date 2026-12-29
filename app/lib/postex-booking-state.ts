@@ -2,3 +2,14 @@ export function isPostExBookingActive(status: string, remoteCancellationConfirme
   return !["cancelled", "definite_failure"].includes(status) &&
     !(status === "booked" && remoteCancellationConfirmed);
 }
+
+export function nextPostExReference(baseReference: string, previousReferences: string[]) {
+  if (previousReferences.length === 0) return baseReference;
+  const previousAttempt = previousReferences.reduce((highest, reference) => {
+    if (reference === baseReference) return highest;
+    const match = reference.match(/-R(\d+)$/);
+    return match ? Math.max(highest, Number(match[1])) : highest;
+  }, 1);
+  const suffix = `-R${previousAttempt + 1}`;
+  return `${baseReference.slice(0, 200 - suffix.length)}${suffix}`;
+}
