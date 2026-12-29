@@ -27,7 +27,7 @@ import {
   checkInstaWorldOrderAvailability,
   secondaryOrderAvailabilityError,
 } from "./instaworld-order-availability.server";
-import {reconcilePostExBookingsForOrders} from "./postex.server";
+import {verifyPostExOrdersNotActive} from "./postex.server";
 
 const RESERVATION_LEASE_MS = 5 * 60 * 1000;
 function fingerprint(orders: ShopifyOrder[], declaredWeight: number) {
@@ -180,8 +180,9 @@ export async function bookCombinedOrders(
   // The courier weighs the parcel at the office. Always book one fixed
   // shipment weight regardless of line count or product quantity.
   const declaredWeight = FIXED_SHIPMENT_WEIGHT_KG;
-  await reconcilePostExBookingsForOrders(shop, orders.map((order) => order.id));
-  const postexBooking = await prisma.postExBookingOrder.findFirst({where: {shop, shopifyOrderId: {in: orders.map((order) => order.id)}, booking: {status: {notIn: ["cancelled", "definite_failure"]}}}});
+  const postexBaseReference = `PX-${orders.map((order) => order.orderNumber).join("+")}`.slice(0, 200);
+  await verifyPostExOrdersNotActive(shop, orders, postexBaseReference);
+  const postexBooking = await prisma.postExBookingOrder.findFirst({where: {shop, shopifyOrderId: {in: orders.map((order) => order.id)}, booking: {status: {in: ["reserved", "submitting", "reconciling"]}}}});
   if (postexBooking) throw new Error(`Order #${postexBooking.shopifyOrderNumber} already has a PostEx booking or pending attempt.`);
   const existingLinksPromise = prisma.shipmentOrder.findMany({
     where: {shop, shopifyOrderId: {in: orders.map((order) => order.id)}},
