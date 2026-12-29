@@ -1,3 +1,19 @@
+export type PostExOrderResponse = {
+  orderRefNumber?: string;
+  trackingNumber?: string;
+  transactionStatus?: string;
+  trackingResponse?: PostExOrderResponse;
+};
+
+export function normalizePostExOrder(entry: PostExOrderResponse): PostExOrderResponse {
+  const trackingResponse = entry.trackingResponse;
+  return {
+    orderRefNumber: entry.orderRefNumber || trackingResponse?.orderRefNumber,
+    trackingNumber: trackingResponse?.trackingNumber || entry.trackingNumber,
+    transactionStatus: trackingResponse?.transactionStatus || entry.transactionStatus,
+  };
+}
+
 export function matchesPostExReference(reference: string, baseReference: string) {
   if (reference === baseReference) return true;
   const suffix = reference.match(/-R\d+$/)?.[0];

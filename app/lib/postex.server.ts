@@ -4,13 +4,13 @@ import {decryptSecret} from "./secret-crypto.server";
 import {combineOrders, formatCombinedItemDetail} from "./order-combination.server";
 import {createShopifyFulfillment} from "./shopify-fulfillment.server";
 import {COURIER_DELIVERY_REMARKS} from "./courier-remarks.ts";
-import {matchesPostExReference, nextPostExReference} from "./postex-booking-state.ts";
+import {matchesPostExReference, nextPostExReference, normalizePostExOrder, type PostExOrderResponse} from "./postex-booking-state.ts";
 import type {ShopifyOrder} from "./shopify-orders.server";
 
 const BASE = "https://api.postex.pk/services/integration/api/order";
 const LEASE_MS = 5 * 60 * 1000;
 type PostExAddress = {addressCode?: string; address?: string; cityName?: string; contactPersonName?: string};
-type PostExOrder = {orderRefNumber?: string; trackingNumber?: string; transactionStatus?: string; trackingResponse?: PostExOrder};
+type PostExOrder = PostExOrderResponse;
 
 class PostExError extends Error {
   constructor(message: string, readonly definite: boolean) {super(message);}
@@ -54,7 +54,7 @@ async function findRemoteOrders(token: string, from: Date, references: string[],
   const wanted = new Set(references);
   const found = new Map<string, PostExOrder>();
   for (const entry of result.dist as PostExOrder[]) {
-    const order = entry.trackingResponse || entry;
+    const order = normalizePostExOrder(entry);
     if (order.orderRefNumber && (wanted.has(order.orderRefNumber) ||
       baseReferences.some((baseReference) => matchesPostExReference(order.orderRefNumber!, baseReference)))) {
       found.set(order.orderRefNumber, order);
