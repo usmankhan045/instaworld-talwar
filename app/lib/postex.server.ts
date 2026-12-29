@@ -4,12 +4,13 @@ import {decryptSecret} from "./secret-crypto.server";
 import {combineOrders, formatCombinedItemDetail} from "./order-combination.server";
 import {createShopifyFulfillment} from "./shopify-fulfillment.server";
 import {COURIER_DELIVERY_REMARKS} from "./courier-remarks.ts";
+import {matchesPostExReference, nextPostExReference, normalizePostExOrder, type PostExOrderResponse} from "./postex-booking-state.ts";
 import type {ShopifyOrder} from "./shopify-orders.server";
 
 const BASE = "https://api.postex.pk/services/integration/api/order";
 const LEASE_MS = 5 * 60 * 1000;
 type PostExAddress = {addressCode?: string; address?: string; cityName?: string; contactPersonName?: string};
-type PostExOrder = {orderRefNumber?: string; trackingNumber?: string; transactionStatus?: string; trackingResponse?: PostExOrder};
+type PostExOrder = PostExOrderResponse;
 
 class PostExError extends Error {
   constructor(message: string, readonly definite: boolean) {super(message);}
@@ -44,7 +45,7 @@ export async function discoverPostExAccount(token: string): Promise<PostExAddres
 }
 
 /** PostEx has no lookup-by-reference endpoint. Its documented all-orders API is used for reconciliation. */
-async function findRemoteOrders(token: string, from: Date, references: string[]): Promise<Map<string, PostExOrder>> {
+async function findRemoteOrders(token: string, from: Date, references: string[], baseReferences: string[] = []): Promise<Map<string, PostExOrder>> {
   const date = (value: Date) => value.toISOString().slice(0, 10);
   // PostEx's live endpoint expects these parameter names, despite the older merchant guide.
   const params = new URLSearchParams({orderStatusId: "0", startDate: date(from), endDate: date(new Date())});
@@ -53,8 +54,11 @@ async function findRemoteOrders(token: string, from: Date, references: string[])
   const wanted = new Set(references);
   const found = new Map<string, PostExOrder>();
   for (const entry of result.dist as PostExOrder[]) {
-    const order = entry.trackingResponse || entry;
-    if (order.orderRefNumber && wanted.has(order.orderRefNumber)) found.set(order.orderRefNumber, order);
+    const order = normalizePostExOrder(entry);
+    if (order.orderRefNumber && (wanted.has(order.orderRefNumber) ||
+      baseReferences.some((baseReference) => matchesPostExReference(order.orderRefNumber!, baseReference)))) {
+      found.set(order.orderRefNumber, order);
+    }
   }
   return found;
 }
@@ -64,7 +68,57 @@ function cancelled(status: string | undefined) {
 }
 
 async function releaseFailedReservations(shop: string, bookingId: string) {
-  await prisma.orderReservation.updateMany({where: {shop, attemptId: bookingId, state: "active"}, data: {state: "released", releasedAt: new Date()}});
+  await prisma.orderReservation.updateMany({where: {shop, attemptId: bookingId, state: {in: ["active", "consumed"]}}, data: {state: "released", releasedAt: new Date()}});
+}
+
+export async function verifyPostExOrdersNotActive(shop: string, orders: ShopifyOrder[], baseReference: string) {
+  const orderIds = orders.map((order) => order.id);
+  const links = await prisma.postExBookingOrder.findMany({
+    where: {shop, shopifyOrderId: {in: orderIds}},
+    select: {bookingId: true, booking: {select: {accountId: true, reference: true}}},
+  });
+  const accounts = await prisma.postExAccount.findMany({where: {shop}});
+  const accountsById = new Map(accounts.map((account) => [account.id, account]));
+  for (const link of links) {
+    if (!accountsById.has(link.booking.accountId)) {
+      throw new Error("A previous PostEx shipment cannot be checked because its PostEx account is disconnected.");
+    }
+  }
+
+  const earliest = new Date(Math.min(...orders.map((order) => new Date(order.createdAt).getTime())));
+  if (Number.isNaN(earliest.getTime())) throw new Error("Shopify order date is invalid.");
+  const references = [...new Set([
+    ...orders.map((order) => order.orderNumber),
+    baseReference,
+    ...links.map((link) => link.booking.reference),
+  ])];
+  const remoteReferences = new Set<string>();
+  const uniqueLinks = [...new Map(links.map((link) => [link.bookingId, link])).values()];
+
+  for (const account of accounts) {
+    const remote = await findRemoteOrders(
+      decryptSecret(account.tokenEncrypted),
+      earliest,
+      references,
+      [baseReference],
+    );
+    for (const [reference, order] of remote) {
+      if (!cancelled(order.transactionStatus)) {
+        throw new Error(`PostEx already has an active shipment for reference ${reference}. Check or cancel that PostEx shipment before booking again.`);
+      }
+      remoteReferences.add(reference);
+      const link = uniqueLinks.find((candidate) =>
+        candidate.booking.accountId === account.id && candidate.booking.reference === reference);
+      if (link) {
+        await prisma.postExBooking.update({
+          where: {id: link.bookingId},
+          data: {status: "cancelled", courierStatus: order.transactionStatus, lastSyncedAt: new Date()},
+        });
+        await releaseFailedReservations(shop, link.bookingId);
+      }
+    }
+  }
+  return [...new Set([...links.map((link) => link.booking.reference), ...remoteReferences])];
 }
 
 export async function bookPostExOrders(shop: string, orders: ShopifyOrder[], admin?: unknown, accountId?: string, addressOrderId?: string) {
@@ -80,28 +134,15 @@ export async function bookPostExOrders(shop: string, orders: ShopifyOrder[], adm
   const address = [combined.consignee.address1, combined.consignee.address2, combined.consignee.city,
     combined.consignee.province, combined.consignee.zip].filter(Boolean).join(", ");
   const token = decryptSecret(account.tokenEncrypted);
-  const reference = `PX-${orders.map((order) => order.orderNumber).join("+")}`.slice(0, 200);
-  const remoteRefs = [...new Set([...orders.map((order) => order.orderNumber), reference])];
-  const earliest = new Date(Math.min(...orders.map((order) => new Date(order.createdAt).getTime())));
-  if (Number.isNaN(earliest.getTime())) throw new Error("Shopify order date is invalid.");
+  const baseReference = `PX-${orders.map((order) => order.orderNumber).join("+")}`.slice(0, 200);
   await reconcileInstaWorldLinksForPostEx(shop, combined.orderIds);
+  const remoteReferences = await verifyPostExOrdersNotActive(shop, orders, baseReference);
   const existingPostEx = await prisma.postExBookingOrder.findMany({where: {shop, shopifyOrderId: {in: combined.orderIds}}, include: {booking: true}});
-  const activePostEx = existingPostEx.find((link) => link.booking.status !== "cancelled" && link.booking.status !== "definite_failure");
-  if (activePostEx) {
-    throw new Error(`Order #${activePostEx.shopifyOrderNumber} already has a PostEx booking or an attempt whose result needs checking. Check its status before booking again.`);
+  const unresolvedPostEx = existingPostEx.find((link) => ["reserved", "submitting", "reconciling"].includes(link.booking.status));
+  if (unresolvedPostEx) {
+    throw new Error(`Order #${unresolvedPostEx.shopifyOrderNumber} already has a PostEx booking or an attempt whose result needs checking. Check its status before booking again.`);
   }
-  const remote = await findRemoteOrders(token, earliest, remoteRefs);
-  const localForOrders = existingPostEx;
-  for (const link of localForOrders) {
-    const match = remote.get(link.booking.reference);
-    if (match && cancelled(match.transactionStatus) && link.booking.status !== "cancelled") {
-      await prisma.postExBooking.update({where: {id: link.bookingId}, data: {status: "cancelled"}});
-      await prisma.orderReservation.updateMany({where: {shop, attemptId: link.bookingId, state: "active"}, data: {state: "released", releasedAt: new Date()}});
-    }
-  }
-  for (const [ref, found] of remote) {
-    if (!cancelled(found.transactionStatus)) throw new Error(`PostEx already has an active shipment for reference ${ref}. Check or cancel that PostEx shipment before booking again.`);
-  }
+  const reference = nextPostExReference(baseReference, remoteReferences);
   const requestPayload = {
     orderRefNumber: reference,
     invoicePayment: String(combined.payment.amountDue),
